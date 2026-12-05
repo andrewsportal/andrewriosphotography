@@ -393,7 +393,7 @@
   .lb.zoomed .lb-prev,
   .lb.zoomed .lb-next { display: none; }
 
-  /* touch screens swipe instead; the buttons stay for VoiceOver */
+  /* touch screens swipe or tap a side third instead; the buttons stay for VoiceOver */
   @media (hover: none), (pointer: coarse) {
     .lb-prev,
     .lb-next {
@@ -406,7 +406,7 @@
     }
   }
 
-  /* a tap hides the controls, as in Photos; dragging to close hides them too */
+  /* a tap in the middle hides the controls, as in Photos; dragging to close hides them too */
   .lb.bare .lb-close,
   .lb.bare .lb-dots,
   .lb.dragging .lb-close,
@@ -1266,7 +1266,7 @@ function updateLbDots() {
   });
 }
 
-/* ── LIGHTBOX — Photos-style viewer: the photo follows the finger, pinch or double-tap to zoom, drag down to close ── */
+/* ── LIGHTBOX — Photos-style viewer: the photo follows the finger, a tap on a side steps, pinch or double-tap to zoom, drag down to close ── */
 const SLIDE_GAP = 24;   // px between photos while swiping, as in Photos
 const MAX_ZOOM  = 4;
 const TAP_ZOOM  = 2.5;
@@ -1736,10 +1736,18 @@ function handleTap(e, gesture) {
 
   lastTap = { t: e.timeStamp, x: e.clientX, y: e.clientY };
 
-  // a single tap on a touch screen shows or hides the controls; wait to be sure it isn't a double tap
+  // a single tap on a touch screen: on the right third the next photo, on the left third the one before; in the
+  // middle, or on a zoomed photo, it shows or hides the controls. Wait to be sure it isn't a double tap
   tapTimer = setTimeout(() => {
     lastTap = null;
-    if (!gesture.mouse) lb.classList.toggle('bare');
+    if (gesture.mouse) return;
+
+    const x = e.clientX - lb.getBoundingClientRect().left;
+    const w = lb.clientWidth;
+
+    if (zoom.s > 1.01 || (x > w / 3 && x < w * 2 / 3)) lb.classList.toggle('bare');
+    else if (x < w / 3) goPrev();
+    else goNext();
   }, 300);
 }
 
