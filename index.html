@@ -415,6 +415,22 @@
     pointer-events: none;
   }
 
+  /* a zoomed photo has the screen to itself: the X and the dots go, and one button takes it back to its whole size, the
+     X's twin in the corner below it. Of the two, the one that isn't showing is out of the Tab order and out of
+     VoiceOver's reach */
+  .lb-close.lb-whole {
+    top: auto;
+    bottom: calc(var(--safe-bottom) + var(--space-16));
+  }
+
+  .lb.zoomed .lb-close:not(.lb-whole),
+  .lb.zoomed .lb-dots,
+  .lb:not(.zoomed) .lb-whole {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
   /* ── PAGE CONTROL DOTS ── */
   .lb-dots {
     position: absolute;
@@ -514,6 +530,13 @@
       transition: opacity 0.2s ease;
     }
 
+    /* going, they fade first and are hidden after; coming, they show at once, so the one that comes can take the focus */
+    .lb.zoomed .lb-close:not(.lb-whole),
+    .lb.zoomed .lb-dots,
+    .lb:not(.zoomed) .lb-whole {
+      transition: opacity 0.2s ease, visibility 0s 0.2s;
+    }
+
     .lb-dot {
       transition: width 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
                   border-radius 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -583,8 +606,14 @@
   </div>
 
   <button class="lb-close" id="lbClose" aria-label="Close photo viewer">
-    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M2 2l14 14M16 2L2 16"/>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M18 6 6 18M6 6l12 12"/>
+    </svg>
+  </button>
+
+  <button class="lb-close lb-whole" id="lbWhole" aria-label="Zoom out">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
     </svg>
   </button>
 
@@ -615,6 +644,8 @@ const gridEl     = document.getElementById('grid');
 const lb         = document.getElementById('lb');
 const dotsEl     = document.getElementById('lbDots');
 const backTopBtn = document.getElementById('backTopBtn');
+const lbClose    = document.getElementById('lbClose');
+const lbWhole    = document.getElementById('lbWhole');
 
 let cols = [];
 let colHeights = [];
@@ -1334,7 +1365,20 @@ function applyZoom(animate) {
   layer.style.transition = animate ? `transform ${dur(0.3)} ${EASE}` : 'none';
   layer.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
 
-  lb.classList.toggle('zoomed', zoom.s > 1.01);
+  setZoomed(zoom.s > 1.01);
+}
+
+// zoomed, the photo has the screen to itself, with the button back to its whole size alone; either way the controls
+// that go with it come up showing, and focus on a button that goes moves to the one that comes
+function setZoomed(big) {
+  if (big === lb.classList.contains('zoomed')) return;
+
+  const held = lb.contains(document.activeElement) && document.activeElement !== lb;
+
+  lb.classList.toggle('zoomed', big);
+  lb.classList.remove('bare');
+
+  if (held && lb.classList.contains('open')) (big ? lbWhole : lbClose).focus({ preventScroll: true });
 }
 
 // where the photo sits inside its letterbox at 1x: size, and centre offset from the screen's centre
@@ -1403,7 +1447,7 @@ function resetZoom() {
     slide.firstElementChild.style.transform = '';
   });
 
-  lb.classList.remove('zoomed');
+  setZoomed(false);
 }
 
 function local(clientX, clientY) {
@@ -1575,7 +1619,12 @@ function rubber(value, min, max) {
 lb.addEventListener('pointerdown', e => {
   if (!lb.classList.contains('open') || busy) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
-  if (e.target.closest('.lb-close')) return;
+
+  // a new press on the X or Zoom out counts, whatever swipe or pinch came before it
+  if (e.target.closest('.lb-close')) {
+    if (!pointers.size) suppressClick = false;
+    return;
+  }
 
   suppressClick = false;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1770,9 +1819,12 @@ lb.addEventListener('wheel', e => {
 lb.addEventListener('gesturestart', e => e.preventDefault());
 
 /* ── CONTROLS ── */
-document
-  .getElementById('lbClose')
-  .addEventListener('click', () => closeLb());
+lbClose.addEventListener('click', () => closeLb());
+
+lbWhole.addEventListener('click', () => {
+  zoom = { s: 1, x: 0, y: 0 };
+  applyZoom(true);
+});
 
 document
   .getElementById('lbPrev')
@@ -1800,7 +1852,7 @@ document.addEventListener('keydown', e => {
 
   // keep keyboard focus inside the viewer while it's open
   if (e.key === 'Tab') {
-    const stops = [...lb.querySelectorAll('button')].filter(b => b.getClientRects().length);
+    const stops = [...lb.querySelectorAll('button')].filter(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden');
     const at = stops.indexOf(document.activeElement);
     const next = e.shiftKey
       ? (at <= 0 ? stops.length - 1 : at - 1)
@@ -2108,8 +2160,8 @@ load();
           <div class="mx-sub">Listen on Spotify</div>
         </div>
         <button type="button" class="lb-close" id="mxClose" aria-label="Close music">
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2 2l14 14M16 2L2 16"/>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
           </svg>
         </button>
       </div>
